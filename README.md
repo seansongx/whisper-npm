@@ -13,7 +13,7 @@ import { path, binaries } from '@seankit/whisper'; // absolute path of whisper-c
 // CommonJS: const { path, binaries } = require('@seankit/whisper');
 ```
 
-- Only the files for the current platform are installed, through optional dependencies. Windows x64 is the only platform for now.
+- Only the files for the current platform are installed, through optional dependencies. Windows x64 and Windows arm64 for now.
 - `manifest.json` in the main package lists every platform's tarball URLs, size and SHA-256, and every file inside, for desktop apps (Electron, Tauri) that download whisper.cpp at runtime.
 - Every tarball is also served by npmmirror, for fast downloads in mainland China.
 - Files are unmodified from the upstream build. Models are not included.
@@ -33,7 +33,7 @@ Usage details are in the [package README](https://www.npmjs.com/package/@seankit
 | `@seankit/whisper` | 主包：导出的 `path` 是本机 `whisper-cli` 的路径，`binaries` 是每个程序的路径（`import` 和 `require` 都可以）；`manifest.json` 列出各平台包的下载地址、大小和 SHA-256 |
 | `@seankit/whisper-<平台>` | 单个平台的程序和动态库，都在 `bin/` 下，由主包作为可选依赖引用，npm 只安装当前平台那一个 |
 
-- 目前只打包 `win32-x64`。上游还发布 Windows arm64 和 Ubuntu（x64、arm64）的编译结果，没有 macOS 的；这些平台暂时没打包。`win32-arm64` 用别名指向 x64 包，靠 x64 模拟运行。
+- 目前打包 `win32-x64` 和 `win32-arm64`，各用上游的原生编译结果，npm 按 `os` 和 `cpu` 只装对应的那个。上游还发布 Ubuntu（x64、arm64）的编译结果，没有 macOS 的；这些平台暂时没打包。
 - 清单里除了 tarball 的地址、大小和 SHA-256，还有 `binaries`（程序名到包内路径）和 `files`（包内每个文件的大小和 SHA-256）。运行时下载的应用要把 `files` 里的文件解到同一个文件夹，程序从自己所在的文件夹加载动态库。
 - 识别模型不在包里。
 
@@ -47,8 +47,9 @@ Usage details are in the [package README](https://www.npmjs.com/package/@seankit
   - `files` 里每一项都要在上游压缩包里找得到。
   - 打进包的文件按名字用到的动态库，只要上游压缩包里有，就必须也在包里。
   - 上游压缩包里的每个动态库要么在 `files` 里、要么在 `excludeLibraries` 里。ggml 的后端是运行时按文件名在文件夹里找的，从文件内容看不出来，所以升级后上游多出一个动态库时要人来决定。
-- Windows 的程序必须有微软 Visual C++ 2015-2022 x64 运行库（`vcruntime140.dll`、`vcruntime140_1.dll`、`msvcp140.dll`、`vcomp140.dll`）才能运行，它不是 Windows 自带的，包里和上游压缩包里都没有。缺了的话程序会立刻以 0xC0000135 退出，没有任何输出。
-- 每个包附带许可证全文（MIT）和上游构建信息（`BUILDINFO.json`）。
+- Windows 的程序必须有对应架构的微软 Visual C++ 2015-2022 运行库才能运行：x64 要 `vcruntime140.dll`、`vcruntime140_1.dll`、`msvcp140.dll`、`vcomp140.dll`；arm64 要 `vcruntime140.dll`、`msvcp140.dll`。它不是 Windows 自带的，包里和上游压缩包里都没有。
+- arm64 的上游压缩包自带 `libomp140.aarch64.dll`（随 Visual C++ 发布的 LLVM OpenMP 运行库，Apache-2.0 加 LLVM 例外），程序要用它，所以原样打进包，并附上它的许可证全文；这个平台包的许可证因此写成 `MIT AND Apache-2.0 WITH LLVM-exception`。这类文件写在 `sources.json` 的 `thirdParty`。缺了的话程序会立刻以 0xC0000135 退出，没有任何输出。
+- 每个包附带 whisper.cpp 的许可证全文（MIT）和上游构建信息（`BUILDINFO.json`）。
 - tarball 由脚本直接生成（ustar + gzip），条目顺序、时间戳和 gzip 头都固定，在 Windows、macOS、Linux 上打包得到同一个文件。
 
 ## 版本号
@@ -57,7 +58,7 @@ Usage details are in the [package README](https://www.npmjs.com/package/@seankit
 
 ## 发布流程
 
-在 GitHub Actions 中发布，工作流在 Windows 上运行，发布前会把打好的包装起来、把每个程序真的运行一次。
+在 GitHub Actions 中发布。发布前先在 Windows x64 和 Windows arm64 的运行器上各打一次包、把对应平台的包装起来、把每个程序真的运行一次，都通过才发布。
 
 1. 首次使用前准备发布凭据，二选一：在 npmjs.com 为 `@seankit` 创建有发布权限的访问令牌，添加为仓库密钥 `NPM_TOKEN`（Settings → Secrets and variables → Actions）；或在 npmjs.com 每个包的设置里把本仓库的 `release.yml` 登记为 Trusted Publisher。后一种要包已经存在才能登记，所以第一次发布只能用令牌或在本机发布。
 2. 在 Actions 页面运行 **Release**，先不勾选“发布到 npm”：工作流会跑测试、下载并校验上游文件、生成 tarball、做冒烟测试。运行摘要列出每个包的大小和 SHA-256；清单文件保存为产物 `npm-manifests`。

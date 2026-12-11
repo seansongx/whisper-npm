@@ -4,21 +4,16 @@
   "scope": "@seankit",
   "tool": "whisper",
   "repository": "https://github.com/seansongx/whisper-npm",
-  "registries": [
-    "https://registry.npmmirror.com",
-    "https://registry.npmjs.org"
-  ],
+  "registries": ["https://registry.npmmirror.com", "https://registry.npmjs.org"],
   "license": "MIT",
   "licenseUrl": "https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/LICENSE",
   "sourceCode": "https://github.com/ggml-org/whisper.cpp/tree/v1.9.6",
-  "aliases": {
-    "win32-arm64": "win32-x64"
-  },
+  "aliases": {},
   "platforms": {
     "win32-x64": {
       "os": "win32",
-      "cpu": ["x64", "arm64"],
-      "rustTargets": ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"],
+      "cpu": ["x64"],
+      "rustTargets": ["x86_64-pc-windows-msvc"],
       "upstream": {
         "provider": "ggml-org/whisper.cpp",
         "build": "b5907",
@@ -42,6 +37,46 @@
         "ggml-cpu-*.dll"
       ],
       "excludeLibraries": ["SDL2.dll", "llama.dll", "parakeet.dll"]
+    },
+    "win32-arm64": {
+      "os": "win32",
+      "cpu": ["arm64"],
+      "rustTargets": ["aarch64-pc-windows-msvc"],
+      "license": "MIT AND Apache-2.0 WITH LLVM-exception",
+      "upstream": {
+        "provider": "ggml-org/whisper.cpp",
+        "build": "b5907",
+        "commit": "5eaee0cc9024eb9e9a99469199920c8b7f5cb9ec",
+        "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-win-cpu-arm64.zip",
+        "sha256": "4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd",
+        "size": 4379517,
+        "buildInfo": "https://github.com/ggml-org/whisper.cpp/releases/tag/b5907"
+      },
+      "root": "Release",
+      "binaries": {
+        "whisper-cli": "whisper-cli.exe",
+        "whisper-vad-speech-segments": "whisper-vad-speech-segments.exe"
+      },
+      "files": [
+        "whisper-cli.exe",
+        "whisper-vad-speech-segments.exe",
+        "whisper.dll",
+        "ggml.dll",
+        "ggml-base.dll",
+        "ggml-cpu.dll",
+        "libomp140.aarch64.dll"
+      ],
+      "excludeLibraries": ["parakeet.dll"],
+      "thirdParty": [
+        {
+          "file": "libomp140.aarch64.dll",
+          "name": "LLVM OpenMP runtime, as shipped with Microsoft Visual C++",
+          "license": "Apache-2.0 WITH LLVM-exception",
+          "licenseFile": "LICENSE.libomp.txt",
+          "licenseUrl": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-19.1.0/openmp/LICENSE.TXT",
+          "licenseMarker": "Apache License"
+        }
+      ]
     }
   }
 }

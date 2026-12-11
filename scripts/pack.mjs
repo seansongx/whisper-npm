@@ -118,6 +118,20 @@ async function licenseText() {
   return dest;
 }
 
+// 上游压缩包里带的、不属于 whisper.cpp 的文件（比如编译器的运行库）：把它的许可证全文也放进包里。
+async function thirdPartyLicense(item) {
+  const dest = join(cacheDir, 'licenses', `${config.whisperVersion}-${item.licenseFile}`);
+  if (!existsSync(dest)) {
+    await mkdir(dirname(dest), { recursive: true });
+    run('curl', ['-fsSL', '--retry', '3', '--connect-timeout', '20', '-o', dest, item.licenseUrl]);
+  }
+  if (!(await readFile(dest, 'utf8')).includes(item.licenseMarker)) {
+    await rm(dest);
+    throw new Error(`${item.licenseUrl} 里没有找到“${item.licenseMarker}”，请核对后更新 sources.json`);
+  }
+  return dest;
+}
+
 async function packTarball(files, name) {
   const file = join(distDir, tarballName(name, config.packageVersion));
   const info = await writeTarball(files, file);
@@ -138,7 +152,10 @@ function packageJson(fields) {
 
 // ---------- 平台包 ----------
 
-function platformReadme(platform, name, upstream, files) {
+function platformReadme(platform, name, spec, files) {
+  const { upstream } = spec;
+  const license = spec.license ?? config.license;
+  const thirdParty = (spec.thirdParty ?? []).map((item) => `- \`bin/${item.file}\`: ${item.name}; ${item.license}, see ${item.licenseFile}\n`).join('');
   const main = packageName();
   return `# ${name}
 
@@ -148,8 +165,8 @@ whisper.cpp ${config.whisperVersion} command-line programs for \`${platform}\`. 
 - Upstream: ${upstream.provider} build ${upstream.build}${upstream.commit ? ` (commit ${upstream.commit})` : ''}, ${upstream.url}
 - Upstream SHA-256: \`${upstream.sha256}\`
 - Build information: ${upstream.buildInfo}
-- License: ${config.license}, see LICENSE
-- whisper.cpp source code: ${config.sourceCode}
+- License: whisper.cpp is ${config.license}, see LICENSE${thirdParty ? `; this package as a whole is ${license}` : ''}
+${thirdParty}- whisper.cpp source code: ${config.sourceCode}
 `;
 }
 
@@ -196,6 +213,12 @@ async function packPlatform(platform) {
     packed.push({ path, size: (await stat(join(pkgDir, path))).size, sha256: await hashFile(join(pkgDir, path)) });
   }
   await copyFile(await licenseText(), join(pkgDir, 'LICENSE'));
+  const license = spec.license ?? config.license;
+  const thirdParty = spec.thirdParty ?? [];
+  for (const item of thirdParty) {
+    if (!selected.includes(item.file)) throw new Error(`thirdParty 里的 ${item.file} 不在 files 选出的文件里`);
+    await writeFile(join(pkgDir, item.licenseFile), (await readFile(await thirdPartyLicense(item), 'utf8')).replace(/\r\n/g, '\n'));
+  }
 
   const binaries = Object.fromEntries(Object.entries(spec.binaries).map(([key, file]) => [key, `bin/${file}`]));
   const cli = packed.find((file) => file.path === binaries['whisper-cli']);
@@ -207,7 +230,7 @@ async function packPlatform(platform) {
       name,
       version: config.packageVersion,
       description: `Platform package of ${packageName()}: whisper.cpp ${config.whisperVersion} command-line programs for ${platform}. Install ${packageName()} instead.`,
-      license: config.license,
+      license,
       os: [spec.os],
       cpu: spec.cpu,
       preferUnplugged: true,
@@ -215,11 +238,11 @@ async function packPlatform(platform) {
   );
   await writeFile(
     join(pkgDir, 'BUILDINFO.json'),
-    json({ tool: config.tool, whisperVersion: config.whisperVersion, platform, license: config.license, upstream, binaries, files: packed, sourceCode: config.sourceCode }),
+    json({ tool: config.tool, whisperVersion: config.whisperVersion, platform, license, upstream, binaries, files: packed, thirdParty, sourceCode: config.sourceCode }),
   );
-  await writeFile(join(pkgDir, 'README.md'), platformReadme(platform, name, upstream, packed));
+  await writeFile(join(pkgDir, 'README.md'), platformReadme(platform, name, spec, packed));
 
-  const files = ['package.json', 'BUILDINFO.json', 'LICENSE', 'README.md'].map((path) => ({ path, source: join(pkgDir, path), mode: 0o644 }));
+  const files = ['package.json', 'BUILDINFO.json', 'LICENSE', 'README.md', ...thirdParty.map((item) => item.licenseFile)].map((path) => ({ path, source: join(pkgDir, path), mode: 0o644 }));
   for (const file of packed) files.push({ path: file.path, source: join(pkgDir, file.path), mode: 0o755 });
   const tarball = await packTarball(files, name);
   await rm(extractDir, { recursive: true, force: true });
@@ -238,7 +261,7 @@ async function packPlatform(platform) {
       binarySize: cli.size,
       binaries,
       files: packed,
-      license: config.license,
+      license,
       rustTargets: spec.rustTargets,
       urls: tarball.urls,
     },
@@ -306,7 +329,7 @@ Inside the tarball every path is under \`package/\`. Extract all of \`entry.file
 | --- | --- | --- |
 ${rows}
 
-The Windows build requires the Microsoft Visual C++ 2015-2022 x64 Redistributable (\`vcruntime140.dll\`, \`vcruntime140_1.dll\`, \`msvcp140.dll\`, \`vcomp140.dll\`). It is not part of Windows and not included here or in the upstream archive. Without it the programs exit at once with code 0xC0000135 (3221225781) and print nothing, so apps that download whisper.cpp at runtime should check for that exit code and point users to the [Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
+The Windows builds require the Microsoft Visual C++ 2015-2022 Redistributable for the same architecture: on x64 \`vcruntime140.dll\`, \`vcruntime140_1.dll\`, \`msvcp140.dll\` and \`vcomp140.dll\`; on arm64 \`vcruntime140.dll\` and \`msvcp140.dll\` (the OpenMP runtime the arm64 build uses is included, as in the upstream archive). The redistributable is not part of Windows and not included here or in the upstream archive. Without it the programs exit at once with code 0xC0000135 (3221225781) and print nothing, so apps that download whisper.cpp at runtime should check for that exit code and point users to the [Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
 
 ## Versioning
 
@@ -314,7 +337,7 @@ The first two parts of the npm version follow the whisper.cpp major and minor ve
 
 ## License
 
-whisper.cpp is ${config.license} licensed. Each platform package contains the license text and the upstream build details. Packaging scripts: ${config.repository ?? 'see the repository'}
+whisper.cpp is ${config.license} licensed. Each platform package contains the license text and the upstream build details; where the upstream archive bundles a runtime library from another project, the platform package says so in its \`license\` field and includes that license too. Packaging scripts: ${config.repository ?? 'see the repository'}
 `;
 }
 
@@ -339,7 +362,7 @@ async function packMain(manifest) {
       version: config.packageVersion,
       description: `Prebuilt whisper.cpp ${config.whisperVersion} command-line programs (whisper-cli and voice activity detection), installed per platform, with a SHA-256 download manifest and npmmirror support`,
       license: config.license,
-      keywords: ['whisper', 'whisper.cpp', 'whisper-cpp', 'whisper-cli', 'speech-to-text', 'speech-recognition', 'vad', 'binary', 'binaries', 'prebuilt', 'windows', 'electron', 'tauri', 'npmmirror'],
+      keywords: ['whisper', 'whisper.cpp', 'whisper-cpp', 'whisper-cli', 'speech-to-text', 'speech-recognition', 'vad', 'binary', 'binaries', 'prebuilt', 'windows', 'arm64', 'electron', 'tauri', 'npmmirror'],
       main: 'index.js',
       types: 'index.d.ts',
       exports: {
