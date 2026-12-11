@@ -1,0 +1,15 @@
+{
+  "name": "seankit-whisper-packaging",
+  "private": true,
+  "type": "module",
+  "description": "Repackages pinned upstream whisper.cpp builds as the @seankit/whisper npm packages",
+  "scripts": {
+    "plan": "node scripts/pack.mjs plan",
+    "pack": "node scripts/pack.mjs pack",
+    "verify": "node scripts/pack.mjs verify",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

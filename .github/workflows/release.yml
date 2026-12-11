@@ -1,0 +1,123 @@
+name: Release
+
+# 手动运行：下载上游构建、打包，并可选择发布到 npm。
+# 不勾选“发布”时只打包；运行摘要列出每个包的大小和 SHA-256，清单文件保存在本次运行的产物 npm-manifests 中。
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 发布到 npm（只能在 main 上）
+        type: boolean
+        default: false
+
+# contents: write 用于发布后推送版本标签；id-token: write 用于来源证明和 Trusted Publishing。
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # 在 Windows 上运行：打出来的包里是 Windows 程序，这样发布前能真的运行一次。tarball 在哪个系统上打都是同一个文件。
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          registry-url: https://registry.npmjs.org
+
+      - name: 测试
+        run: npm test
+
+      # 试打包和正式发布各运行一次，上游文件不必下载两遍。缓存的文件使用前仍会核对 SHA-256。
+      - name: 缓存上游文件
+        uses: actions/cache@v6
+        with:
+          path: .cache
+          key: upstream-${{ hashFiles('sources.json') }}
+
+      - name: 下载上游构建并打包
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [ "$PUBLISH" = "true" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::只能从 main 分支发布，当前是 $GITHUB_REF"
+            exit 1
+          fi
+          node scripts/pack.mjs pack
+
+      - name: 写入运行摘要
+        run: |
+          node -e '
+            const release = require("./dist/release.json");
+            const rows = release.tarballs.map((t) => `| ${t.package} | ${t.version} | ${(t.size / 1048576).toFixed(1)} MiB | \`${t.sha256}\` |`);
+            console.log(["| 包 | 版本 | 大小 | SHA-256 |", "| --- | --- | --- | --- |", ...rows].join("\n"));
+          ' >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-manifests
+          path: dist/*.json
+          retention-days: 30
+
+      # 用刚生成的 tarball 安装主包和 Windows x64 平台包，通过主包取得路径并运行每个程序，确认入口正确、动态库齐全。
+      - name: 冒烟测试（Windows x64）
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./sources.json').packageVersion")
+          dist=$(node -p "require('node:path').resolve('dist')")
+          work=$(mktemp -d)
+          cd "$work"
+          npm init -y > /dev/null
+          npm install --omit=optional --no-audit --no-fund "$dist/seankit-whisper-win32-x64-$version.tgz" "$dist/seankit-whisper-$version.tgz"
+          node -e '
+            const { spawnSync } = require("node:child_process");
+            const { path, binaries, version } = require("@seankit/whisper");
+            if (!path) throw new Error("path 为空");
+            console.log(`${path}（whisper.cpp ${version}）`);
+            for (const [name, file] of Object.entries(binaries)) {
+              const result = spawnSync(file, ["--help"], { encoding: "utf8" });
+              if (result.status !== 0) throw new Error(`${name} --help 退出码 ${result.status}`);
+              if (!/usage:/.test(result.stdout + result.stderr)) throw new Error(`${name} --help 没有输出用法`);
+              console.log(`${name} 可以运行`);
+            }
+          '
+
+      - name: 发布到 npm
+        if: inputs.publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: node scripts/publish.mjs publish
+
+      - name: 让 npmmirror 立即同步
+        if: inputs.publish
+        run: node scripts/publish.mjs sync
+
+      - name: 等待 npmmirror 同步完成
+        if: inputs.publish
+        run: node scripts/publish.mjs wait-mirror
+
+      - name: 核对 npmmirror 与 npmjs 上的文件
+        if: inputs.publish
+        run: npm run verify
+
+      # 记下每个 npm 版本对应的提交。重新运行发布时标签已存在，跳过。
+      - name: 打版本标签
+        if: inputs.publish
+        run: |
+          tag="v$(node -p "require('./sources.json').packageVersion")"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null; then
+            echo "标签 $tag 已存在，跳过"
+          else
+            git tag "$tag"
+            git push origin "$tag"
+          fi

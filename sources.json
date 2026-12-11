@@ -1,0 +1,47 @@
+{
+  "whisperVersion": "1.9.6",
+  "packageVersion": "1.9.6",
+  "scope": "@seankit",
+  "tool": "whisper",
+  "repository": "https://github.com/seansongx/whisper-npm",
+  "registries": [
+    "https://registry.npmmirror.com",
+    "https://registry.npmjs.org"
+  ],
+  "license": "MIT",
+  "licenseUrl": "https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.9.6/LICENSE",
+  "sourceCode": "https://github.com/ggml-org/whisper.cpp/tree/v1.9.6",
+  "aliases": {
+    "win32-arm64": "win32-x64"
+  },
+  "platforms": {
+    "win32-x64": {
+      "os": "win32",
+      "cpu": ["x64", "arm64"],
+      "rustTargets": ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"],
+      "upstream": {
+        "provider": "ggml-org/whisper.cpp",
+        "build": "b5907",
+        "commit": "5eaee0cc9024eb9e9a99469199920c8b7f5cb9ec",
+        "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
+        "sha256": "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b",
+        "size": 9168428,
+        "buildInfo": "https://github.com/ggml-org/whisper.cpp/releases/tag/b5907"
+      },
+      "root": "Release",
+      "binaries": {
+        "whisper-cli": "whisper-cli.exe",
+        "whisper-vad-speech-segments": "whisper-vad-speech-segments.exe"
+      },
+      "files": [
+        "whisper-cli.exe",
+        "whisper-vad-speech-segments.exe",
+        "whisper.dll",
+        "ggml.dll",
+        "ggml-base.dll",
+        "ggml-cpu-*.dll"
+      ],
+      "excludeLibraries": ["SDL2.dll", "llama.dll", "parakeet.dll"]
+    }
+  }
+}
